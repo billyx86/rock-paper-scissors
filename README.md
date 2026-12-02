@@ -18,3 +18,7 @@ The suites drive the real `index.html`/`script.js` against a minimal
 in-memory DOM and assert the live-region behaviour (one announcement
 per round), the keyboard keymap, the game-over lock and the absence of
 stray visible text around the buttons.
+
+The document head is guarded too: description/Open Graph metadata,
+favicon and `<noscript>` fallback are asserted present and non-empty,
+so a stripped or "placeholder" head can't regress silently.

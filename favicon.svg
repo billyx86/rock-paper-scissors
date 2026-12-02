@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <rect width="64" height="64" rx="10" fill="#000000" stroke="#00ff00" stroke-width="3"/>
+  <!-- Rock (top-left) -->
+  <polygon points="18,12 27,15 28,24 19,28 11,23 12,15" fill="none" stroke="#00ff00" stroke-width="2.5" stroke-linejoin="round"/>
+  <!-- Paper (top-right) -->
+  <rect x="37" y="12" width="15" height="18" rx="1.5" fill="none" stroke="#00ff00" stroke-width="2.5"/>
+  <line x1="40" y1="18" x2="49" y2="18" stroke="#00ff00" stroke-width="2"/>
+  <line x1="40" y1="23" x2="49" y2="23" stroke="#00ff00" stroke-width="2"/>
+  <!-- Scissors (bottom-center) -->
+  <circle cx="25" cy="49" r="4" fill="none" stroke="#00ff00" stroke-width="2.5"/>
+  <circle cx="39" cy="49" r="4" fill="none" stroke="#00ff00" stroke-width="2.5"/>
+  <line x1="28" y1="46" x2="40" y2="35" stroke="#00ff00" stroke-width="2.5" stroke-linecap="round"/>
+  <line x1="36" y1="46" x2="24" y2="35" stroke="#00ff00" stroke-width="2.5" stroke-linecap="round"/>
+</svg>
