@@ -14,6 +14,24 @@ test("has a responsive viewport meta tag", () => {
     assert.match(m[0], /width=device-width/i, "viewport is not width=device-width");
 });
 
+test("head declares description, Open Graph metadata, and favicon", () => {
+    const desc = html.match(/<meta[^>]*name=["']description["'][^>]*>/i);
+    assert.ok(desc, "no description meta tag found");
+    assert.match(desc[0], /\bcontent=["'][^"']+["']/i, "description meta content is empty");
+
+    for (const prop of ["og:title", "og:description"]) {
+        const og = html.match(new RegExp(`<meta[^>]*property=["']${prop}["'][^>]*>`, "i"));
+        assert.ok(og, `no ${prop} meta tag found`);
+        assert.match(og[0], /\bcontent=["'][^"']+["']/i, `${prop} meta content is empty`);
+    }
+
+    const icon = html.match(/<link[^>]*rel=["']icon["'][^>]*>/i);
+    assert.ok(icon, "no favicon link tag found");
+    const hrefMatch = icon[0].match(/\bhref=["']([^"']+)["']/i);
+    assert.ok(hrefMatch, "favicon link has no href");
+    assert.ok(existsSync(path.join(root, hrefMatch[1])), `favicon "${hrefMatch[1]}" does not exist`);
+});
+
 test("score and result divs are announced to screen readers (aria-live)", () => {
     for (const id of ["score", "result-out"]) {
         const m = html.match(new RegExp(`<div[^>]*id=["']${id}["'][^>]*>`, "i"));
