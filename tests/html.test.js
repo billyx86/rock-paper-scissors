@@ -67,6 +67,15 @@ test("no stray text characters render around the game buttons", () => {
     }
 });
 
+test("includes a <noscript> fallback inside <main>", () => {
+    const mainMatch = html.match(/<main>([\s\S]*?)<\/main>/i);
+    assert.ok(mainMatch, "<main> element not found");
+    const noscriptMatch = mainMatch[1].match(/<noscript>([\s\S]*?)<\/noscript>/i);
+    assert.ok(noscriptMatch, "no <noscript> fallback found inside <main>");
+    const visibleText = noscriptMatch[1].replace(/<[^>]+>/g, "").trim();
+    assert.ok(visibleText.length > 0, "<noscript> fallback has no visible text");
+});
+
 test("style.css url() references point at existing local files", () => {
     const css = readFileSync(path.join(root, "style.css"), "utf8");
     const refs = [...css.matchAll(/url\(([^)]+)\)/g)].map((m) =>
