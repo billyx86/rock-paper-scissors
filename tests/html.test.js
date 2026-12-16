@@ -32,6 +32,18 @@ test("head declares description, Open Graph metadata, and favicon", () => {
     assert.ok(existsSync(path.join(root, hrefMatch[1])), `favicon "${hrefMatch[1]}" does not exist`);
 });
 
+test("og:image meta tag uses an absolute https:// URL", () => {
+    const ogImage = html.match(/<meta[^>]*property=["']og:image["'][^>]*>/i);
+    assert.ok(ogImage, "no og:image meta tag found");
+    const contentMatch = ogImage[0].match(/\bcontent=["']([^"']+)["']/i);
+    assert.ok(contentMatch, "og:image meta content is empty");
+    assert.match(
+        contentMatch[1],
+        /^https:\/\//i,
+        `og:image content "${contentMatch[1]}" must be an absolute https:// URL`
+    );
+});
+
 test("score and result divs are announced to screen readers (aria-live)", () => {
     for (const id of ["score", "result-out"]) {
         const m = html.match(new RegExp(`<div[^>]*id=["']${id}["'][^>]*>`, "i"));
