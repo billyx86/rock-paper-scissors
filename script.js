@@ -1,3 +1,5 @@
+const STATS_KEY = "rps-stats-v1";
+
 let playerScore = 0;
 let computerScore = 0;
 
@@ -9,7 +11,75 @@ const playerScissors = document.getElementById("scissors");
 const resetButton = document.getElementById("reset");
 
 const scoreDiv = document.getElementById("score");
-const resultOut = document.getElementById("result-out")
+const resultOut = document.getElementById("result-out");
+const statsOut = document.getElementById("stats");
+
+// Guarded localStorage accessor (#16): returns null when storage is
+// undefined or blocked so the game always plays without throwing.
+function getStorage() {
+    try {
+        if (typeof localStorage === "undefined" || localStorage === null) {
+            return null;
+        }
+        if (typeof localStorage.getItem !== "function" || typeof localStorage.setItem !== "function") {
+            return null;
+        }
+        return localStorage;
+    } catch {
+        return null;
+    }
+}
+
+function defaultStats() {
+    return { wins: 0, losses: 0, ties: 0 };
+}
+
+function toCount(value) {
+    return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : 0;
+}
+
+function loadStats() {
+    const storage = getStorage();
+    if (!storage) return defaultStats();
+    try {
+        const raw = storage.getItem(STATS_KEY);
+        if (!raw) return defaultStats();
+        const parsed = JSON.parse(raw);
+        if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+            return defaultStats();
+        }
+        return {
+            wins: toCount(parsed.wins),
+            losses: toCount(parsed.losses),
+            ties: toCount(parsed.ties),
+        };
+    } catch {
+        return defaultStats();
+    }
+}
+
+function saveStats(currentStats) {
+    const storage = getStorage();
+    if (!storage) return;
+    try {
+        storage.setItem(STATS_KEY, JSON.stringify(currentStats));
+    } catch {
+        // Ignore quota / privacy-mode write errors; keep playing in memory.
+    }
+}
+
+function formatStats(currentStats) {
+    return `Record: ${currentStats.wins}W – ${currentStats.losses}L – ${currentStats.ties}T`;
+}
+
+function renderStats() {
+    if (statsOut) {
+        statsOut.textContent = formatStats(stats);
+    }
+}
+
+const stats = loadStats();
+renderStats();
 
 playerRock.addEventListener('click', function () {
     if (!(playerScore == 5 || computerScore == 5)) game("rock");
@@ -67,27 +137,37 @@ function outputResult(win, playerSelection, computerSelection) {
     }
 }
 
-// Returns the round's outcome text without touching the DOM (#7): the
-// caller writes result-out exactly once per round so the aria-live
+// Returns the round's outcome and message without touching the DOM (#7):
+// the caller writes result-out exactly once per round so the aria-live
 // region announces one message per round, never two.
 function playRound(playerSelection, computerSelection) {
     playerSelection = playerSelection.toLowerCase();
-    if(playerSelection === computerSelection) {
-        return `You tied! You both had ${playerSelection}.`;
-    } else if((playerSelection == "rock" && computerSelection == "scissors") || (playerSelection == "scissors" && computerSelection == "rock")) {
-        if (playerSelection == "rock") { playerScore++; } else { computerScore++; }
-        return outputResult(playerSelection == "rock", playerSelection, computerSelection);
-    } else if((playerSelection == "scissors" && computerSelection == "paper") || (playerSelection == "paper" && computerSelection == "scissors")) {
-        if (playerSelection == "scissors") { playerScore++; } else { computerScore++; }
-        return outputResult(playerSelection == "scissors", playerSelection, computerSelection);
-    } else {
-        if (playerSelection == "paper") { playerScore++; } else { computerScore++; }
-        return outputResult(playerSelection == "paper", playerSelection, computerSelection);
+    if (playerSelection === computerSelection) {
+        return { outcome: "tie", message: `You tied! You both had ${playerSelection}.` };
     }
+    const playerWins =
+        (playerSelection === "rock" && computerSelection === "scissors") ||
+        (playerSelection === "scissors" && computerSelection === "paper") ||
+        (playerSelection === "paper" && computerSelection === "rock");
+    if (playerWins) {
+        playerScore++;
+        return { outcome: "win", message: outputResult(true, playerSelection, computerSelection) };
+    }
+    computerScore++;
+    return { outcome: "loss", message: outputResult(false, playerSelection, computerSelection) };
 }
 
 function game(playerSelection) {
-    const roundMessage = playRound(playerSelection, getComputerChoice());
+    const { outcome, message: roundMessage } = playRound(playerSelection, getComputerChoice());
+    if (outcome === "win") {
+        stats.wins++;
+    } else if (outcome === "loss") {
+        stats.losses++;
+    } else {
+        stats.ties++;
+    }
+    saveStats(stats);
+    renderStats();
     scoreDiv.textContent = `You: ${playerScore}, Computer: ${computerScore}`;
     // Single, last write to result-out each round (#7): the match-over
     // message wins over the round result so screen readers announce
