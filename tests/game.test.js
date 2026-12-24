@@ -43,7 +43,7 @@ function buildDom() {
         seen.add(id);
         byId.set(id, new FakeElement(id));
     }
-    for (const required of ["rock", "paper", "scissors", "reset", "score", "result-out"]) {
+    for (const required of ["rock", "paper", "scissors", "reset", "score", "result-out", "stats"]) {
         assert.ok(byId.has(required), `index.html is missing id="${required}"`);
     }
     const documentStub = {
@@ -56,21 +56,44 @@ function buildDom() {
     return { documentStub, byId };
 }
 
+// In-memory localStorage stub for testing persistence across sessions (#16).
+function createMemoryStorage(initial = {}) {
+    const store = new Map(Object.entries(initial));
+    return {
+        getItem(key) {
+            return store.has(key) ? store.get(key) : null;
+        },
+        setItem(key, value) {
+            store.set(key, String(value));
+        },
+        removeItem(key) {
+            store.delete(key);
+        },
+        clear() {
+            store.clear();
+        },
+    };
+}
+
 // Load the real script.js against a fresh DOM. `random` controls what
 // getComputerChoice() draws: 0 → rock, < 0.6667 → paper, else scissors.
-function loadGame(random = 0) {
+// Pass `{ storage }` to inject a stub localStorage; omit it to test the
+// storage-unavailable fallback (`typeof localStorage === "undefined"`).
+function loadGame(random = 0, { storage = undefined } = {}) {
     const { documentStub, byId } = buildDom();
     const scriptSrc = readFileSync(path.join(here, "..", "script.js"), "utf8");
     // script.js uses only Math.random and Math.floor (Math's methods are
     // non-enumerable, so `{...Math}` would drop them) — pass exactly those two.
     const patchedMath = { floor: Math.floor, random: () => random };
-    const fn = new Function("document", "Math", scriptSrc);
-    fn(documentStub, patchedMath);
+    const fn = new Function("document", "Math", "localStorage", scriptSrc);
+    fn(documentStub, patchedMath, storage);
     return {
         byId,
         documentStub,
+        storage,
         score: () => byId.get("score").textContent,
         result: () => byId.get("result-out").textContent,
+        stats: () => byId.get("stats").textContent,
         click: (id) => byId.get(id)?.click(),
         // Simulate a physical keypress on the page.
         press: (key, modifiers = {}) => {
@@ -212,3 +235,134 @@ test("reset clears the score and result", () => {
     g.click("paper");
     assert.equal(g.score(), "You: 1, Computer: 0");
 });
+
+test("stats: first win writes tally and persists across sessions (#16)", () => {
+    const storage = createMemoryStorage();
+    const session1 = loadGame(0, { storage }); // computer: rock
+    assert.equal(session1.stats(), "Record: 0W – 0L – 0T");
+
+    session1.click("paper"); // win
+    assert.equal(session1.stats(), "Record: 1W – 0L – 0T");
+    assert.deepEqual(JSON.parse(storage.getItem("rps-stats-v1")), {
+        wins: 1,
+        losses: 0,
+        ties: 0,
+    });
+
+    // Reload the page against the same storage: tally is restored.
+    const session2 = loadGame(0, { storage });
+    assert.equal(session2.stats(), "Record: 1W – 0L – 0T");
+    session2.click("scissors"); // loss
+    assert.equal(session2.stats(), "Record: 1W – 1L – 0T");
+    assert.deepEqual(JSON.parse(storage.getItem("rps-stats-v1")), {
+        wins: 1,
+        losses: 1,
+        ties: 0,
+    });
+});
+
+test("stats: ties and losses increment their respective counters (#16)", () => {
+    const storage = createMemoryStorage();
+    const g = loadGame(0, { storage }); // computer: rock
+
+    g.click("rock"); // tie
+    assert.equal(g.stats(), "Record: 0W – 0L – 1T");
+    assert.deepEqual(JSON.parse(storage.getItem("rps-stats-v1")), {
+        wins: 0,
+        losses: 0,
+        ties: 1,
+    });
+
+    g.click("scissors"); // loss
+    assert.equal(g.stats(), "Record: 0W – 1L – 1T");
+    assert.deepEqual(JSON.parse(storage.getItem("rps-stats-v1")), {
+        wins: 0,
+        losses: 1,
+        ties: 1,
+    });
+});
+
+test("stats: reset clears round scores but preserves the tally (#16)", () => {
+    const storage = createMemoryStorage();
+    const g = loadGame(0, { storage }); // computer: rock
+
+    g.click("paper"); // win
+    g.click("rock"); // tie
+    g.click("scissors"); // loss
+    assert.equal(g.stats(), "Record: 1W – 1L – 1T");
+
+    g.click("reset");
+    assert.equal(g.score(), "");
+    assert.equal(g.result(), "");
+    assert.equal(g.stats(), "Record: 1W – 1L – 1T");
+    assert.deepEqual(JSON.parse(storage.getItem("rps-stats-v1")), {
+        wins: 1,
+        losses: 1,
+        ties: 1,
+    });
+
+    g.press("Backspace");
+    assert.equal(g.stats(), "Record: 1W – 1L – 1T");
+    g.click("paper"); // next win adds on top of preserved tally
+    assert.equal(g.stats(), "Record: 2W – 1L – 1T");
+});
+
+test("stats: malformed JSON and non-object storage fall back silently to zeros (#16)", () => {
+    const corruptPayloads = [
+        "{not valid json",
+        "null",
+        "[1, 2, 3]",
+        '"just a string"',
+        "42",
+        '{"wins": -3, "losses": "bad", "ties": 1.5}',
+    ];
+    for (const payload of corruptPayloads) {
+        const storage = createMemoryStorage({ "rps-stats-v1": payload });
+        const g = loadGame(0, { storage });
+        assert.equal(g.stats(), "Record: 0W – 0L – 0T", `payload ${payload} should fall back to zeros`);
+        g.click("paper"); // win
+        assert.equal(g.stats(), "Record: 1W – 0L – 0T");
+        assert.deepEqual(JSON.parse(storage.getItem("rps-stats-v1")), {
+            wins: 1,
+            losses: 0,
+            ties: 0,
+        });
+    }
+});
+
+test("stats: game plays cleanly when localStorage is unavailable or throws (#16)", () => {
+    // 1. localStorage is undefined (SSR / restricted environment)
+    const noStorageGame = loadGame(0);
+    assert.equal(noStorageGame.stats(), "Record: 0W – 0L – 0T");
+    noStorageGame.click("paper"); // win
+    noStorageGame.click("rock"); // tie
+    noStorageGame.click("scissors"); // loss
+    assert.equal(noStorageGame.score(), "You: 1, Computer: 1");
+    assert.equal(noStorageGame.result(), "You lost! Rock beats scissors.");
+    assert.equal(noStorageGame.stats(), "Record: 1W – 1L – 1T");
+
+    // 2. localStorage exists but throws on read/write (e.g. blocked cookies / quota)
+    const throwingStorage = {
+        getItem() {
+            throw new Error("SecurityError: storage blocked");
+        },
+        setItem() {
+            throw new Error("QuotaExceededError: storage blocked");
+        },
+    };
+    const blockedGame = loadGame(0, { storage: throwingStorage });
+    assert.equal(blockedGame.stats(), "Record: 0W – 0L – 0T");
+    blockedGame.click("paper");
+    assert.equal(blockedGame.score(), "You: 1, Computer: 0");
+    assert.equal(blockedGame.stats(), "Record: 1W – 0L – 0T");
+});
+
+test("stats: game-over lock stops incrementing the tally (#16)", () => {
+    const storage = createMemoryStorage();
+    const g = loadGame(0, { storage }); // computer: rock
+    for (let i = 0; i < 5; i++) g.click("paper");
+    assert.equal(g.stats(), "Record: 5W – 0L – 0T");
+    g.click("paper"); // ignored after match ends
+    assert.equal(g.stats(), "Record: 5W – 0L – 0T");
+});
+

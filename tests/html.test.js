@@ -55,6 +55,18 @@ test("score and result divs are announced to screen readers (aria-live)", () => 
     }
 });
 
+test("stats element exists inside <main> and is not an aria-live region (#16)", () => {
+    const mainMatch = html.match(/<main>([\s\S]*?)<\/main>/i);
+    assert.ok(mainMatch, "<main> element not found");
+    const statsMatch = mainMatch[1].match(/<p[^>]*id=["']stats["'][^>]*>/i);
+    assert.ok(statsMatch, '<p id="stats"> not found inside <main>');
+    assert.doesNotMatch(
+        statsMatch[0],
+        /\baria-live=/i,
+        "#stats is secondary and must not be an aria-live region"
+    );
+});
+
 test("no duplicate ids", () => {
     const ids = [...html.matchAll(/\bid=["']([^"']+)["']/gi)].map((m) => m[1]);
     const seen = new Set();
